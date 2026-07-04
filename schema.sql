@@ -70,7 +70,8 @@ CREATE TABLE sales (
   profit DECIMAL(10,2) NOT NULL,
   customer_name TEXT,
   payment_method TEXT NOT NULL,
-  status TEXT DEFAULT 'completed'
+  status TEXT DEFAULT 'completed',
+  expires_at TIMESTAMPTZ
 );
 
 -- 5. Itens da Venda

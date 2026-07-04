@@ -187,7 +187,7 @@ export const SalesHistory: React.FC = () => {
         <div className="space-y-4">
           {filteredSales.map(sale => {
             const isCanceled = sale.status === 'canceled';
-            const isPending = sale.status === 'pending';
+            const isPending = sale.status === 'pending' || sale.status === 'awaiting_payment';
             
             return (
               <div key={sale.id} className={`bg-white border-2 ${isCanceled ? 'border-red-100 bg-red-50/20 grayscale opacity-60' : isPending ? 'border-amber-200 bg-amber-50/10' : 'border-slate-100'} rounded-xl p-3 shadow-sm flex flex-col lg:flex-row gap-4 items-start lg:items-center relative transition-all hover:shadow-md`}>
@@ -210,7 +210,18 @@ export const SalesHistory: React.FC = () => {
                   <div className="flex flex-wrap gap-3">
                     {sale.customerName && <div className="flex items-center gap-1.5 text-[10px] font-semibold text-slate-400 uppercase tracking-wider"><User size={10} className="text-indigo-400" /> Cliente: {sale.customerName}</div>}
                     {sale.surcharge > 0 && <div className="flex items-center gap-1.5 text-[10px] font-semibold text-indigo-500 uppercase tracking-wider font-mono"><PlusCircle size={10} /> Taxa Cartão: R$ {sale.surcharge.toFixed(2)}</div>}
-                    {isPending && <div className="flex items-center gap-1.5 text-[10px] font-bold text-amber-600 uppercase tracking-wider animate-pulse"><Info size={10} /> Aguardando Confirmação Pix</div>}
+                    {isPending && (
+                      <div className="flex flex-wrap gap-2">
+                        <div className="flex items-center gap-1.5 text-[10px] font-bold text-amber-600 uppercase tracking-wider animate-pulse">
+                          <Info size={10} /> Aguardando Pagamento
+                        </div>
+                        {sale.expiresAt && (
+                          <div className="flex items-center gap-1.5 text-[10px] font-bold text-red-400 uppercase tracking-wider">
+                            <Clock size={10} /> Expira às: {new Date(sale.expiresAt).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
 

@@ -247,6 +247,7 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
             customerName: s.customer_name,
             paymentMethod: s.payment_method as any,
             status: s.status as any,
+            expiresAt: s.expires_at,
             items: s.sale_items.map((si: any) => ({
               id: si.product_id,
               name: si.name,
@@ -600,11 +601,12 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       if (status === 'completed') {
         const sale = sales.find(s => s.id === saleId);
         if (sale) {
+          const isAwaiting = sale.status === 'awaiting_payment' || sale.status === 'pending';
           setAllTimeStats(prev => ({
             ...prev,
-            revenue: prev.revenue + (sale.status === 'pending' ? sale.total : 0),
-            salesCount: prev.salesCount + (sale.status === 'pending' ? 1 : 0),
-            totalProfit: prev.totalProfit + (sale.status === 'pending' ? sale.profit : 0)
+            revenue: prev.revenue + (isAwaiting ? sale.total : 0),
+            salesCount: prev.salesCount + (isAwaiting ? 1 : 0),
+            totalProfit: prev.totalProfit + (isAwaiting ? sale.profit : 0)
           }));
         }
       }

@@ -30,7 +30,18 @@ export const Catalog: React.FC = () => {
   const [pixSettings, setPixSettings] = useState({ key: '', bank: '' });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [orderId, setOrderId] = useState<string | null>(null);
+  const [randomCents, setRandomCents] = useState(0);
+  const [checkoutStep, setCheckoutStep] = useState<'cart' | 'pix_instructions'>('cart');
   
+  useEffect(() => {
+    // Gera centavos aleatórios apenas uma vez por sessão ou quando o método muda para pix
+    if (paymentMethod === 'pix' && randomCents === 0) {
+      setRandomCents((Math.floor(Math.random() * 99) + 1) / 100);
+    } else if (paymentMethod !== 'pix') {
+      setRandomCents(0);
+    }
+  }, [paymentMethod, randomCents]);
+
   useEffect(() => {
     const fetchProducts = async () => {
       setLoading(true);
@@ -126,35 +137,37 @@ export const Catalog: React.FC = () => {
   };
 
   const total = cart.reduce((sum, p) => sum + (p.price * p.quantity), 0);
-  const brokenTotal = paymentMethod === 'pix' ? total + (Math.floor(Math.random() * 10) + 1) / 100 : total;
+  const finalTotalWithCents = paymentMethod === 'pix' ? Number((total + randomCents).toFixed(2)) : total;
   const itemCount = cart.reduce((sum, p) => sum + p.quantity, 0);
 
   const saveOrder = async () => {
     if (!storeId || cart.length === 0) return null;
     setIsSubmitting(true);
     
-    const formattedId = Date.now().toString().slice(-6); // ID curto para o cliente
-    const finalTotal = brokenTotal;
+    const formattedId = Date.now().toString().slice(-6); 
     const subtotal = total;
     const costTotal = cart.reduce((sum, item) => sum + (item.costPrice * item.quantity), 0);
-    const profit = finalTotal - costTotal;
+    const profit = finalTotalWithCents - costTotal;
+
+    // Define expiração (30 minutos a partir de agora)
+    const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
 
     try {
-      // 1. Criar a venda (status 'pending' para Pix, 'completed' para outros se quiser, ou todos pending)
       const { error: saleError } = await supabase
         .from('sales')
         .insert([{
           id: formattedId,
           user_id: storeId,
           subtotal,
-          total: finalTotal,
+          total: finalTotalWithCents,
           discount: 0,
           surcharge: 0,
           profit,
           customer_name: name,
           payment_method: paymentMethod,
-          status: paymentMethod === 'pix' ? 'pending' : 'completed',
-          timestamp: new Date().toISOString()
+          status: paymentMethod === 'pix' ? 'awaiting_payment' : 'completed',
+          timestamp: new Date().toISOString(),
+          expires_at: expiresAt
         }]);
 
       if (saleError) throw saleError;
@@ -215,14 +228,6 @@ export const Catalog: React.FC = () => {
         ? `Dinheiro${changeFor ? ` (Troco para R$ ${changeFor})` : ''}`
         : paymentMethod === 'pix' ? 'Pix (Aguardando comprovante)' : 'Cartão';
 
-    const pixInstructions = paymentMethod === 'pix' 
-        ? `\n\n*--- INSTRUÇÕES PIX ---*\n` +
-          `*Chave Pix:* ${pixSettings.key}\n` +
-          `*Banco:* ${pixSettings.bank}\n` +
-          `*VALOR EXATO:* R$ ${brokenTotal.toFixed(2)}\n` +
-          `_Por favor, envie o comprovante após o pagamento para agilizar seu pedido._`
-        : '';
-
     const message = `*🛍️ NOVO PEDIDO #${id} - Vendeei*\n` +
       `--------------------------------\n` +
       `*Cliente:* ${name}\n` +
@@ -232,17 +237,40 @@ export const Catalog: React.FC = () => {
       `*ITENS DO PEDIDO:*\n` +
       cart.map(i => `• ${i.quantity}x ${i.name} (R$ ${(i.price * i.quantity).toFixed(2)})`).join('\n') +
       `\n--------------------------------\n` +
-      `*Total:* R$ ${brokenTotal.toFixed(2)}\n` +
-      `*Forma de Pagamento:* ${paymentStr}` +
-      `${pixInstructions}`;
+      `*Total:* R$ ${finalTotalWithCents.toFixed(2)}\n` +
+      `*Forma de Pagamento:* ${paymentStr}`;
 
-    window.open(`https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(message)}`, '_blank');
+    const whatsappUrl = `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(message)}`;
     
-    // Limpa o carrinho e fecha
+    if (paymentMethod === 'pix') {
+      setCheckoutStep('pix_instructions');
+    } else {
+      window.open(whatsappUrl, '_blank');
+      // Limpa o carrinho e fecha
+      setCart([]);
+      setIsCartOpen(false);
+      setName('');
+      setOrderId(null);
+    }
+  };
+
+  const sendPixProof = () => {
+    if (!orderId) return;
+    const cleanPhone = whatsappNumber.replace(/\D/g, '');
+    const proofMessage = `*✅ COMPROVANTE DE PAGAMENTO*\n` +
+      `*Pedido:* #${orderId}\n` +
+      `*Cliente:* ${name}\n` +
+      `*Valor Pago:* R$ ${finalTotalWithCents.toFixed(2)}\n\n` +
+      `Estou enviando o comprovante em anexo.`;
+      
+    window.open(`https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(proofMessage)}`, '_blank');
+    
+    // Finaliza o fluxo
     setCart([]);
     setIsCartOpen(false);
     setName('');
     setOrderId(null);
+    setCheckoutStep('cart');
   };
 
   return (
@@ -309,83 +337,125 @@ export const Catalog: React.FC = () => {
         <div className="fixed inset-0 bg-black/50 z-50 flex justify-end">
             <div className="bg-white w-full max-w-sm h-full overflow-y-auto p-6 animate-slide-in-right">
                 <div className="flex justify-between items-center mb-6">
-                    <h2 className="text-lg font-bold">Seu Pedido</h2>
-                    <button onClick={() => setIsCartOpen(false)}><X size={24}/></button>
+                    <h2 className="text-lg font-bold">
+                        {checkoutStep === 'cart' ? 'Seu Pedido' : 'Pagamento Pix'}
+                    </h2>
+                    <button onClick={() => {
+                        setIsCartOpen(false);
+                        setCheckoutStep('cart');
+                    }}><X size={24}/></button>
                 </div>
                 
-                <div className="space-y-4 mb-6">
-                    {cart.map(item => (
-                        <div key={item.id} className="flex gap-4 items-center">
-                            <div className="w-16 h-16 bg-slate-100 rounded-lg" />
-                            <div className="flex-1">
-                                <h4 className="font-bold text-sm">{item.name}</h4>
-                                <span className="text-green-600 font-bold">R$ {item.price.toFixed(2)}</span>
+                {checkoutStep === 'cart' ? (
+                  <>
+                    <div className="space-y-4 mb-6">
+                        {cart.map(item => (
+                            <div key={item.id} className="flex gap-4 items-center">
+                                <div className="w-16 h-16 bg-slate-100 rounded-lg" />
+                                <div className="flex-1">
+                                    <h4 className="font-bold text-sm">{item.name}</h4>
+                                    <span className="text-green-600 font-bold">R$ {item.price.toFixed(2)}</span>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <button onClick={() => updateQuantity(item.id, -1)} className="p-1 border rounded"><Minus size={14}/></button>
+                                    <span>{item.quantity}</span>
+                                    <button onClick={() => updateQuantity(item.id, 1)} className="p-1 border rounded"><Plus size={14}/></button>
+                                    <button onClick={() => removeFromCart(item.id)} className="text-red-500 ml-2"><Trash2 size={14}/></button>
+                                </div>
                             </div>
-                            <div className="flex items-center gap-2">
-                                <button onClick={() => updateQuantity(item.id, -1)} className="p-1 border rounded"><Minus size={14}/></button>
-                                <span>{item.quantity}</span>
-                                <button onClick={() => updateQuantity(item.id, 1)} className="p-1 border rounded"><Plus size={14}/></button>
-                                <button onClick={() => removeFromCart(item.id)} className="text-red-500 ml-2"><Trash2 size={14}/></button>
-                            </div>
-                        </div>
-                    ))}
-                </div>
-
-                <div className="space-y-4 border-t pt-4">
-                    <input value={name} onChange={e => setName(e.target.value)} placeholder="Seu Nome" className="w-full border p-2 rounded-lg" />
-                    
-                    <div className="flex gap-2">
-                        <button onClick={() => setDeliveryType('pickup')} className={`flex-1 p-2 rounded-lg ${deliveryType === 'pickup' ? 'bg-green-600 text-white' : 'bg-slate-100'}`}>Retirada</button>
-                        <button onClick={() => setDeliveryType('delivery')} className={`flex-1 p-2 rounded-lg ${deliveryType === 'delivery' ? 'bg-green-600 text-white' : 'bg-slate-100'}`}>Entrega</button>
+                        ))}
                     </div>
 
-                    {deliveryType === 'delivery' && (
-                        <div className="space-y-2">
-                            <input value={address} onChange={e => setAddress(e.target.value)} placeholder="Rua / Avenida" className="w-full border p-2 rounded-lg" />
-                            <div className="flex gap-2">
-                                <input value={number} onChange={e => setNumber(e.target.value)} placeholder="Nº" className="w-full border p-2 rounded-lg" />
-                                <input value={neighborhood} onChange={e => setNeighborhood(e.target.value)} placeholder="Bairro" className="w-full border p-2 rounded-lg" />
-                            </div>
-                            <input value={reference} onChange={e => setReference(e.target.value)} placeholder="Ponto de referência" className="w-full border p-2 rounded-lg" />
+                    <div className="space-y-4 border-t pt-4">
+                        <input value={name} onChange={e => setName(e.target.value)} placeholder="Seu Nome" className="w-full border p-2 rounded-lg" />
+                        
+                        <div className="flex gap-2">
+                            <button onClick={() => setDeliveryType('pickup')} className={`flex-1 p-2 rounded-lg ${deliveryType === 'pickup' ? 'bg-green-600 text-white' : 'bg-slate-100'}`}>Retirada</button>
+                            <button onClick={() => setDeliveryType('delivery')} className={`flex-1 p-2 rounded-lg ${deliveryType === 'delivery' ? 'bg-green-600 text-white' : 'bg-slate-100'}`}>Entrega</button>
                         </div>
-                    )}
 
-                    <select value={paymentMethod} onChange={e => setPaymentMethod(e.target.value as any)} className="w-full border p-2 rounded-lg">
-                        <option value="pix">Pagamento: Pix</option>
-                        <option value="cash">Pagamento: Dinheiro</option>
-                        <option value="card">Pagamento: Cartão</option>
-                    </select>
-
-                    {paymentMethod === 'cash' && (
-                        <input value={changeFor} onChange={e => setChangeFor(e.target.value)} placeholder="Precisa de troco para quanto?" className="w-full border p-2 rounded-lg" />
-                    )}
-
-                    {paymentMethod === 'pix' && pixSettings.key && (
-                        <div className="p-4 bg-emerald-50 rounded-xl border border-emerald-100 space-y-3 animate-fade-in">
-                            <div className="flex items-center gap-2 text-emerald-700 font-bold text-sm">
-                                <QrCode size={18} /> Pagamento via Pix
+                        {deliveryType === 'delivery' && (
+                            <div className="space-y-2">
+                                <input value={address} onChange={e => setAddress(e.target.value)} placeholder="Rua / Avenida" className="w-full border p-2 rounded-lg" />
+                                <div className="flex gap-2">
+                                    <input value={number} onChange={e => setNumber(e.target.value)} placeholder="Nº" className="w-full border p-2 rounded-lg" />
+                                    <input value={neighborhood} onChange={e => setNeighborhood(e.target.value)} placeholder="Bairro" className="w-full border p-2 rounded-lg" />
+                                </div>
+                                <input value={reference} onChange={e => setReference(e.target.value)} placeholder="Ponto de referência" className="w-full border p-2 rounded-lg" />
                             </div>
-                            <div className="space-y-1">
-                                <p className="text-[10px] text-emerald-600 uppercase font-bold tracking-wider">Chave Pix</p>
-                                <p className="text-sm font-mono font-bold text-slate-800 break-all bg-white p-2 rounded-lg border border-emerald-200">{pixSettings.key}</p>
-                                <p className="text-[10px] text-slate-400 font-medium">{pixSettings.bank}</p>
-                            </div>
-                            <div className="bg-amber-50 p-2 rounded-lg border border-amber-100">
-                                <p className="text-[10px] text-amber-700 font-bold leading-tight">
-                                    💡 Sugestão: Pague <span className="text-sm">R$ {brokenTotal.toFixed(2)}</span> (valor com centavos) para facilitar a identificação do seu pedido.
-                                </p>
-                            </div>
-                        </div>
-                    )}
+                        )}
 
-                    <button 
-                        onClick={sendWhatsAppOrder}
-                        disabled={isSubmitting || cart.length === 0 || !name}
-                        className={`w-full py-3 rounded-xl font-bold flex items-center justify-center gap-2 transition-all ${isSubmitting || !name ? 'bg-slate-300 cursor-not-allowed' : 'bg-green-600 text-white hover:bg-green-700 active:scale-95'}`}
-                    >
-                        {isSubmitting ? 'Processando...' : 'Finalizar via WhatsApp'} <ChevronRight size={18}/>
-                    </button>
-                </div>
+                        <select value={paymentMethod} onChange={e => setPaymentMethod(e.target.value as any)} className="w-full border p-2 rounded-lg">
+                            <option value="pix">Pagamento: Pix</option>
+                            <option value="cash">Pagamento: Dinheiro</option>
+                            <option value="card">Pagamento: Cartão</option>
+                        </select>
+
+                        {paymentMethod === 'cash' && (
+                            <input value={changeFor} onChange={e => setChangeFor(e.target.value)} placeholder="Precisa de troco para quanto?" className="w-full border p-2 rounded-lg" />
+                        )}
+
+                        {paymentMethod === 'pix' && pixSettings.key && (
+                            <div className="p-4 bg-emerald-50 rounded-xl border border-emerald-100 space-y-3 animate-fade-in">
+                                <div className="flex items-center gap-2 text-emerald-700 font-bold text-sm">
+                                    <QrCode size={18} /> Pagamento via Pix
+                                </div>
+                                <div className="bg-amber-50 p-2 rounded-lg border border-amber-100">
+                                    <p className="text-[11px] text-amber-700 font-bold leading-tight">
+                                        💡 Valor Único: Ao finalizar, seu total será de <span className="text-sm">R$ {finalTotalWithCents.toFixed(2)}</span>. Esse acréscimo de centavos serve para identificarmos seu pagamento automaticamente.
+                                    </p>
+                                </div>
+                            </div>
+                        )}
+
+                        <button 
+                            onClick={sendWhatsAppOrder}
+                            disabled={isSubmitting || cart.length === 0 || !name}
+                            className={`w-full py-3 rounded-xl font-bold flex items-center justify-center gap-2 transition-all ${isSubmitting || !name ? 'bg-slate-300 cursor-not-allowed' : 'bg-green-600 text-white hover:bg-green-700 active:scale-95'}`}
+                        >
+                            {isSubmitting ? 'Processando...' : 'Finalizar Pedido'} <ChevronRight size={18}/>
+                        </button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="space-y-6 animate-fade-in py-4">
+                    <div className="text-center space-y-2">
+                      <div className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
+                        <QrCode size={32} />
+                      </div>
+                      <h3 className="font-bold text-lg">Quase lá!</h3>
+                      <p className="text-sm text-slate-500">Realize o pagamento Pix para confirmar seu pedido.</p>
+                    </div>
+
+                    <div className="bg-slate-50 p-5 rounded-2xl border-2 border-slate-100 space-y-4">
+                      <div className="space-y-1">
+                        <p className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">Valor Exato</p>
+                        <p className="text-2xl font-black text-emerald-600">R$ {finalTotalWithCents.toFixed(2)}</p>
+                        <p className="text-[10px] text-amber-600 font-bold">⚠️ Pague o valor exato para validação rápida.</p>
+                      </div>
+
+                      <div className="space-y-1 pt-2 border-t border-slate-200">
+                        <p className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">Chave Pix ({pixSettings.bank || 'Banco'})</p>
+                        <p className="text-sm font-mono font-bold text-slate-800 break-all select-all bg-white p-3 rounded-xl border border-slate-200">{pixSettings.key}</p>
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">
+                      <button 
+                        onClick={sendPixProof}
+                        className="w-full py-4 bg-green-600 text-white rounded-2xl font-bold flex items-center justify-center gap-2 hover:bg-green-700 transition-all shadow-lg shadow-green-200"
+                      >
+                        Enviar Comprovante <ChevronRight size={18}/>
+                      </button>
+                      <button 
+                        onClick={() => setCheckoutStep('cart')}
+                        className="w-full py-3 text-slate-500 font-bold text-sm"
+                      >
+                        Voltar
+                      </button>
+                    </div>
+                  </div>
+                )}
             </div>
         </div>
       )}
