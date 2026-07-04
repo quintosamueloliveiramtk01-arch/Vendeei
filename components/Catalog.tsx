@@ -146,8 +146,8 @@ export const Catalog: React.FC = () => {
     
     const formattedId = Date.now().toString().slice(-6); 
     const subtotal = total;
-    const costTotal = cart.reduce((sum, item) => sum + (item.costPrice * item.quantity), 0);
-    const profit = finalTotalWithCents - costTotal;
+    const costTotal = cart.reduce((sum, item) => sum + ((item.costPrice || 0) * item.quantity), 0);
+    const profit = Number((finalTotalWithCents - costTotal).toFixed(2));
 
     // Define expiração (30 minutos a partir de agora)
     const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
@@ -180,7 +180,7 @@ export const Catalog: React.FC = () => {
         name: item.name,
         quantity: item.quantity,
         price_at_sale: item.price,
-        cost_price_at_sale: item.costPrice
+        cost_price_at_sale: item.costPrice || 0
       }));
 
       const { error: itemsError } = await supabase

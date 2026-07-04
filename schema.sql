@@ -74,6 +74,44 @@ CREATE TABLE sales (
   expires_at TIMESTAMPTZ
 );
 
+-- ==========================================
+-- LÓGICA DE CANCELAMENTO AUTOMÁTICO (CRON)
+-- ==========================================
+
+-- 1. Função que cancela pedidos expirados e devolve o estoque
+CREATE OR REPLACE FUNCTION public.cancel_expired_pix_sales()
+RETURNS void AS $$
+DECLARE
+    sale_record RECORD;
+    item_record RECORD;
+BEGIN
+    -- Loop por vendas 'awaiting_payment' que já expiraram
+    FOR sale_record IN 
+        SELECT id, user_id FROM public.sales 
+        WHERE status = 'awaiting_payment' 
+        AND expires_at < NOW()
+    LOOP
+        -- 1. Devolve o estoque para cada item da venda
+        FOR item_record IN 
+            SELECT product_id, quantity FROM public.sale_items 
+            WHERE sale_id = sale_record.id
+        LOOP
+            UPDATE public.products 
+            SET stock = stock + item_record.quantity 
+            WHERE id = item_record.product_id;
+        END LOOP;
+
+        -- 2. Altera o status da venda para 'canceled'
+        UPDATE public.sales 
+        SET status = 'canceled' 
+        WHERE id = sale_record.id;
+    END LOOP;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- 2. Agendamento do Cron Job (Requer extensão pg_cron ativada no Supabase)
+-- SELECT cron.schedule('*/10 * * * *', 'SELECT cancel_expired_pix_sales()');
+
 -- 5. Itens da Venda
 CREATE TABLE sale_items (
   id BIGSERIAL PRIMARY KEY,
