@@ -57,6 +57,56 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
 
   const isDefaultPassword = adminPassword === 'admin';
 
+  const fetchSales = async () => {
+    if (!user?.id) return;
+    try {
+      const { data: salesData } = await supabase
+        .from('sales')
+        .select('*, sale_items(*)')
+        .eq('user_id', user.id)
+        .order('timestamp', { ascending: false });
+      
+      if (salesData) {
+        const formattedSales: Sale[] = salesData.map(s => ({
+          id: s.id,
+          timestamp: new Date(s.timestamp).getTime(),
+          subtotal: Number(s.subtotal),
+          discount: Number(s.discount),
+          surcharge: Number(s.surcharge),
+          total: Number(s.total),
+          profit: Number(s.profit),
+          customerName: s.customer_name,
+          paymentMethod: s.payment_method as any,
+          status: s.status as any,
+          expiresAt: s.expires_at,
+          items: s.sale_items.map((si: any) => ({
+            id: si.product_id,
+            name: si.name,
+            quantity: si.quantity,
+            price: Number(si.price_at_sale),
+            costPrice: Number(si.cost_price_at_sale)
+          }))
+        }));
+        setSales(formattedSales);
+
+        const stats = formattedSales.reduce((acc, s) => {
+          if (s.status !== 'canceled') {
+            acc.revenue += s.total;
+            acc.salesCount += 1;
+            acc.totalProfit += s.profit;
+          }
+          return acc;
+        }, { revenue: 0, salesCount: 0, totalProfit: 0 });
+        setAllTimeStats(stats);
+      } else {
+        setSales([]);
+        setAllTimeStats({ revenue: 0, salesCount: 0, totalProfit: 0 });
+      }
+    } catch (err) {
+      console.error('Erro ao buscar vendas:', err);
+    }
+  };
+
   // Gerenciar Sessão do Usuário
   useEffect(() => {
     let mounted = true;
@@ -229,48 +279,7 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         }
 
         // 3. Buscar Vendas do Usuário
-        const { data: salesData } = await supabase
-          .from('sales')
-          .select('*, sale_items(*)')
-          .eq('user_id', user.id)
-          .order('timestamp', { ascending: false });
-        
-        if (salesData) {
-          const formattedSales: Sale[] = salesData.map(s => ({
-            id: s.id,
-            timestamp: new Date(s.timestamp).getTime(),
-            subtotal: Number(s.subtotal),
-            discount: Number(s.discount),
-            surcharge: Number(s.surcharge),
-            total: Number(s.total),
-            profit: Number(s.profit),
-            customerName: s.customer_name,
-            paymentMethod: s.payment_method as any,
-            status: s.status as any,
-            expiresAt: s.expires_at,
-            items: s.sale_items.map((si: any) => ({
-              id: si.product_id,
-              name: si.name,
-              quantity: si.quantity,
-              price: Number(si.price_at_sale),
-              costPrice: Number(si.cost_price_at_sale)
-            }))
-          }));
-          setSales(formattedSales);
-
-          const stats = formattedSales.reduce((acc, s) => {
-            if (s.status !== 'canceled') {
-              acc.revenue += s.total;
-              acc.salesCount += 1;
-              acc.totalProfit += s.profit;
-            }
-            return acc;
-          }, { revenue: 0, salesCount: 0, totalProfit: 0 });
-          setAllTimeStats(stats);
-        } else {
-          setSales([]);
-          setAllTimeStats({ revenue: 0, salesCount: 0, totalProfit: 0 });
-        }
+        await fetchSales();
 
       } catch (err: any) {
         console.error('Erro ao carregar dados do usuário:', err);
@@ -281,6 +290,39 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     };
 
     loadProfileData();
+  }, [user?.id]);
+
+  // Realtime Subscription para Vendas
+  useEffect(() => {
+    if (!user?.id) return;
+
+    console.log('Iniciando subscrição Realtime para vendas...');
+    
+    const channel = supabase
+      .channel(`realtime-sales-${user.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*', // Escuta INSERT, UPDATE e DELETE
+          schema: 'public',
+          table: 'sales',
+          filter: `user_id=eq.${user.id}`
+        },
+        (payload) => {
+          console.log('Mudança detectada em "sales":', payload.eventType);
+          fetchSales();
+        }
+      )
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          console.log('Conectado ao Realtime em StoreContext!');
+        }
+      });
+
+    return () => {
+      console.log('Limpando subscrição Realtime...');
+      supabase.removeChannel(channel);
+    };
   }, [user?.id]);
 
   const signOut = async () => {
