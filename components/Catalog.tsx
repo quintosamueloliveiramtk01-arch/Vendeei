@@ -146,8 +146,14 @@ export const Catalog: React.FC = () => {
     
     const formattedId = Date.now().toString().slice(-6); 
     const subtotal = total;
-    const costTotal = cart.reduce((sum, item) => sum + ((item.costPrice || 0) * item.quantity), 0);
-    const profit = Number((finalTotalWithCents - costTotal).toFixed(2));
+    const costTotal = cart.reduce((sum, item) => {
+      const itemCost = Number(item.costPrice) || 0;
+      return sum + (itemCost * item.quantity);
+    }, 0);
+    
+    // Calcula o lucro garantindo que seja um número válido
+    const profitValue = Number((finalTotalWithCents - costTotal).toFixed(2));
+    const profit = isNaN(profitValue) ? 0 : profitValue;
 
     // Define expiração (30 minutos a partir de agora)
     const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
@@ -431,7 +437,11 @@ export const Catalog: React.FC = () => {
                       <div className="space-y-1">
                         <p className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">Valor Exato</p>
                         <p className="text-2xl font-black text-emerald-600">R$ {finalTotalWithCents.toFixed(2)}</p>
-                        <p className="text-[10px] text-amber-600 font-bold">⚠️ Pague o valor exato para validação rápida.</p>
+                        <div className="bg-amber-50 p-3 rounded-xl border border-amber-100">
+                          <p className="text-xs text-amber-800 font-medium leading-relaxed">
+                            <span className="font-bold">Atenção:</span> Para sua segurança e nossa agilidade, realize o pagamento com este <span className="font-bold underline">valor exato</span>.
+                          </p>
+                        </div>
                       </div>
 
                       <div className="space-y-1 pt-2 border-t border-slate-200">
