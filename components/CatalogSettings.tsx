@@ -6,6 +6,8 @@ import { useStore } from '../context/StoreContext';
 export const CatalogSettings: React.FC = () => {
   const { addToast, user } = useStore();
   const [whatsapp, setWhatsapp] = useState('');
+  const [pixKey, setPixKey] = useState('');
+  const [pixBank, setPixBank] = useState('');
   const [isCatalogOpen, setIsCatalogOpen] = useState(true);
   const [loading, setLoading] = useState(true);
 
@@ -27,7 +29,11 @@ export const CatalogSettings: React.FC = () => {
         if (error) throw error;
 
         if (data) {
-          if (data.value) setWhatsapp(data.value.whatsapp_number || '');
+          if (data.value) {
+            setWhatsapp(data.value.whatsapp_number || '');
+            setPixKey(data.value.pix_key || '');
+            setPixBank(data.value.pix_bank || '');
+          }
           setIsCatalogOpen(data.catalog_open ?? true);
         }
       } catch (err) {
@@ -59,23 +65,31 @@ export const CatalogSettings: React.FC = () => {
     return `+55 (${cleanNumbers.substring(0, 2)}) ${cleanNumbers.substring(2, 7)}-${cleanNumbers.substring(7)}`;
   };
 
-  const handleUpdate = async (newCatalogOpen: boolean, newWhatsapp: string) => {
+  const handleUpdate = async (newCatalogOpen: boolean, newWhatsapp: string, newPixKey?: string, newPixBank?: string) => {
     if (!user) return;
     
     // Garante que o valor salvo está formatado antes de enviar
     const formattedWhatsapp = formatWhatsApp(newWhatsapp);
+    const finalPixKey = newPixKey !== undefined ? newPixKey : pixKey;
+    const finalPixBank = newPixBank !== undefined ? newPixBank : pixBank;
     
-    console.log('Tentando atualizar catálogo:', { newCatalogOpen, formattedWhatsapp });
+    console.log('Tentando atualizar catálogo:', { newCatalogOpen, formattedWhatsapp, finalPixKey, finalPixBank });
 
     // Optimistic update
     const previousState = isCatalogOpen;
     setIsCatalogOpen(newCatalogOpen);
     setWhatsapp(formattedWhatsapp);
+    setPixKey(finalPixKey);
+    setPixBank(finalPixBank);
     
     try {
       const { error } = await supabase.from('app_settings').upsert({
         key: 'catalog_settings_' + user.id,
-        value: { whatsapp_number: formattedWhatsapp },
+        value: { 
+          whatsapp_number: formattedWhatsapp,
+          pix_key: finalPixKey,
+          pix_bank: finalPixBank
+        },
         catalog_open: newCatalogOpen
       });
       if (error) {
@@ -97,11 +111,11 @@ export const CatalogSettings: React.FC = () => {
   };
 
   const handleSaveAll = async () => {
-    await handleUpdate(isCatalogOpen, whatsapp);
+    await handleUpdate(isCatalogOpen, whatsapp, pixKey, pixBank);
   };
 
   const toggleCatalog = () => {
-    handleUpdate(!isCatalogOpen, whatsapp);
+    handleUpdate(!isCatalogOpen, whatsapp, pixKey, pixBank);
   };
 
   if (loading) {
@@ -153,8 +167,30 @@ export const CatalogSettings: React.FC = () => {
           />
 
           <button onClick={handleSaveAll} className="w-full bg-emerald-600 text-white p-2 rounded-lg font-bold flex items-center justify-center gap-2">
-              <Save size={18}/> Salvar WhatsApp
+              <Save size={18}/> Salvar Configurações
           </button>
+        </div>
+
+        <div className="space-y-3 pt-4 border-t border-slate-100">
+          <h3 className="font-bold text-sm">Dados para Recebimento (Pix)</h3>
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-slate-500 uppercase">Chave Pix</label>
+            <input 
+                value={pixKey} 
+                onChange={e => setPixKey(e.target.value)}
+                placeholder="Sua chave Pix (CPF, E-mail, Celular...)"
+                className="w-full p-2 border rounded-lg text-sm"
+            />
+          </div>
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-slate-500 uppercase">Banco / Nome</label>
+            <input 
+                value={pixBank} 
+                onChange={e => setPixBank(e.target.value)}
+                placeholder="Ex: Nubank - João Silva"
+                className="w-full p-2 border rounded-lg text-sm"
+            />
+          </div>
         </div>
       </div>
 

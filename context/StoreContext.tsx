@@ -33,6 +33,7 @@ interface StoreContextType {
   completeSale: (paymentMethod: Sale['paymentMethod'], discount: number, customer: Customer | null, surcharge: number) => Promise<Sale | null>;
   cancelSale: (saleId: string, password: string) => Promise<{ success: boolean; message: string }>;
   clearSalesHistory: (password: string) => Promise<boolean>;
+  updateSaleStatus: (saleId: string, status: Sale['status']) => Promise<boolean>;
   resetSystem: (password: string) => Promise<boolean>;
   updateAdminPassword: (currentPw: string, newPw: string) => Promise<boolean>;
   exportSalesToCSV: () => void;
@@ -583,6 +584,40 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     }
   };
 
+  const updateSaleStatus = async (saleId: string, status: Sale['status']) => {
+    if (!user) return false;
+    try {
+      const { error } = await supabase
+        .from('sales')
+        .update({ status })
+        .eq('id', saleId)
+        .eq('user_id', user.id);
+
+      if (error) throw error;
+
+      setSales(prev => prev.map(s => s.id === saleId ? { ...s, status } : s));
+      
+      if (status === 'completed') {
+        const sale = sales.find(s => s.id === saleId);
+        if (sale) {
+          setAllTimeStats(prev => ({
+            ...prev,
+            revenue: prev.revenue + (sale.status === 'pending' ? sale.total : 0),
+            salesCount: prev.salesCount + (sale.status === 'pending' ? 1 : 0),
+            totalProfit: prev.totalProfit + (sale.status === 'pending' ? sale.profit : 0)
+          }));
+        }
+      }
+
+      addToast(`Pedido #${saleId} ${status === 'completed' ? 'confirmado' : 'atualizado'}`, 'success');
+      return true;
+    } catch (err) {
+      console.error('Error updating status:', err);
+      addToast('Erro ao atualizar status do pedido', 'error');
+      return false;
+    }
+  };
+
   const exportSalesToCSV = () => {
     if (sales.length === 0) return addToast('Sem vendas para exportar', 'error');
     const headers = ['ID', 'Data', 'Cliente', 'Itens', 'Subtotal', 'Desconto', 'Taxa/Acrescimo', 'Total', 'Lucro', 'Metodo', 'Status'];
@@ -676,6 +711,7 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         return false; 
       },
       signOut, checkSubscription,
+      updateSaleStatus,
       importData: async (data: any, password: string) => {
         if (password !== adminPassword) return false;
         if (!user) return false;

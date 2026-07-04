@@ -4,7 +4,7 @@ import { Clock, CreditCard, Banknote, QrCode, AlertTriangle, X, RotateCcw, Ban, 
 import { printReceipt } from '../services/receiptService';
 
 export const SalesHistory: React.FC = () => {
-  const { sales, cancelSale, isDefaultPassword, updateAdminPassword, exportSalesToCSV, loading } = useStore();
+  const { sales, cancelSale, isDefaultPassword, updateAdminPassword, exportSalesToCSV, loading, updateSaleStatus } = useStore();
   const [saleToCancel, setSaleToCancel] = useState<string | null>(null);
   const [filterMode, setFilterMode] = useState<'24h' | 'custom'>('24h');
   const [startDate, setStartDate] = useState<string>(() => {
@@ -187,10 +187,12 @@ export const SalesHistory: React.FC = () => {
         <div className="space-y-4">
           {filteredSales.map(sale => {
             const isCanceled = sale.status === 'canceled';
+            const isPending = sale.status === 'pending';
+            
             return (
-              <div key={sale.id} className={`bg-white border-2 ${isCanceled ? 'border-red-100 bg-red-50/20 grayscale opacity-60' : 'border-slate-100'} rounded-xl p-3 shadow-sm flex flex-col lg:flex-row gap-4 items-start lg:items-center relative transition-all hover:shadow-md`}>
+              <div key={sale.id} className={`bg-white border-2 ${isCanceled ? 'border-red-100 bg-red-50/20 grayscale opacity-60' : isPending ? 'border-amber-200 bg-amber-50/10' : 'border-slate-100'} rounded-xl p-3 shadow-sm flex flex-col lg:flex-row gap-4 items-start lg:items-center relative transition-all hover:shadow-md`}>
                 <div className="flex items-center gap-3 min-w-[160px]">
-                  <div className={`w-9 h-9 rounded-xl flex items-center justify-center border-2 ${isCanceled ? 'bg-red-50 border-red-200 text-red-400' : 'bg-slate-50 border-slate-100 text-slate-500'}`}><Clock size={16} /></div>
+                  <div className={`w-9 h-9 rounded-xl flex items-center justify-center border-2 ${isCanceled ? 'bg-red-50 border-red-200 text-red-400' : isPending ? 'bg-amber-50 border-amber-200 text-amber-500' : 'bg-slate-50 border-slate-100 text-slate-500'}`}><Clock size={16} /></div>
                   <div>
                     <p className="font-mono font-bold text-slate-900 leading-tight text-sm">#{sale.id}</p>
                     <p className="text-[10px] text-slate-400 uppercase tracking-wider">{new Date(sale.timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})} • {new Date(sale.timestamp).toLocaleDateString()}</p>
@@ -208,6 +210,7 @@ export const SalesHistory: React.FC = () => {
                   <div className="flex flex-wrap gap-3">
                     {sale.customerName && <div className="flex items-center gap-1.5 text-[10px] font-semibold text-slate-400 uppercase tracking-wider"><User size={10} className="text-indigo-400" /> Cliente: {sale.customerName}</div>}
                     {sale.surcharge > 0 && <div className="flex items-center gap-1.5 text-[10px] font-semibold text-indigo-500 uppercase tracking-wider font-mono"><PlusCircle size={10} /> Taxa Cartão: R$ {sale.surcharge.toFixed(2)}</div>}
+                    {isPending && <div className="flex items-center gap-1.5 text-[10px] font-bold text-amber-600 uppercase tracking-wider animate-pulse"><Info size={10} /> Aguardando Confirmação Pix</div>}
                   </div>
                 </div>
 
@@ -217,12 +220,20 @@ export const SalesHistory: React.FC = () => {
                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{sale.paymentMethod}</span>
                   </div>
                   <div className="text-right">
-                    <p className="text-[10px] tracking-wide text-slate-400 uppercase mb-0.5">Total Recebido</p>
-                    <p className={`text-sm font-mono font-medium tracking-tight ${isCanceled ? 'text-red-400 line-through' : 'text-emerald-600'}`}>R$ {sale.total.toFixed(2)}</p>
+                    <p className="text-[10px] tracking-wide text-slate-400 uppercase mb-0.5">Total</p>
+                    <p className={`text-sm font-mono font-medium tracking-tight ${isCanceled ? 'text-red-400 line-through' : isPending ? 'text-amber-600' : 'text-emerald-600'}`}>R$ {sale.total.toFixed(2)}</p>
                   </div>
                   
                   <div className="flex gap-1.5">
-                    {!isCanceled && (
+                    {isPending && (
+                        <button 
+                          onClick={() => updateSaleStatus(sale.id, 'completed')}
+                          className="px-3 py-1.5 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-all shadow-sm font-sans font-bold text-[10px] uppercase tracking-wider flex items-center gap-1.5"
+                        >
+                          <ShieldCheck size={14} /> Confirmar Pix
+                        </button>
+                    )}
+                    {!isCanceled && !isPending && (
                       <>
                         <button 
                           onClick={() => printReceipt(sale, 'thermal')} 

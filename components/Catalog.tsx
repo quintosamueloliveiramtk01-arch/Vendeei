@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Search, ShoppingBag, Plus, Minus, X, Trash2, ChevronRight, Store } from 'lucide-react';
+import { Search, ShoppingBag, Plus, Minus, X, Trash2, ChevronRight, Store, QrCode } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { Product } from '../types';
 
@@ -27,6 +27,9 @@ export const Catalog: React.FC = () => {
   const [changeFor, setChangeFor] = useState('');
   const [catalogSettings, setCatalogSettings] = useState({ isOpen: true });
   const [whatsappNumber, setWhatsappNumber] = useState('');
+  const [pixSettings, setPixSettings] = useState({ key: '', bank: '' });
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [orderId, setOrderId] = useState<string | null>(null);
   
   useEffect(() => {
     const fetchProducts = async () => {
@@ -55,7 +58,13 @@ export const Catalog: React.FC = () => {
             .maybeSingle();
             
         if (settingsData) {
-            if (settingsData.value) setWhatsappNumber(settingsData.value.whatsapp_number || '');
+            if (settingsData.value) {
+              setWhatsappNumber(settingsData.value.whatsapp_number || '');
+              setPixSettings({
+                key: settingsData.value.pix_key || '',
+                bank: settingsData.value.pix_bank || ''
+              });
+            }
             setCatalogSettings({ isOpen: settingsData.catalog_open ?? true });
         }
 
@@ -117,9 +126,80 @@ export const Catalog: React.FC = () => {
   };
 
   const total = cart.reduce((sum, p) => sum + (p.price * p.quantity), 0);
+  const brokenTotal = paymentMethod === 'pix' ? total + (Math.floor(Math.random() * 10) + 1) / 100 : total;
   const itemCount = cart.reduce((sum, p) => sum + p.quantity, 0);
 
-  const sendWhatsAppOrder = () => {
+  const saveOrder = async () => {
+    if (!storeId || cart.length === 0) return null;
+    setIsSubmitting(true);
+    
+    const formattedId = Date.now().toString().slice(-6); // ID curto para o cliente
+    const finalTotal = brokenTotal;
+    const subtotal = total;
+    const costTotal = cart.reduce((sum, item) => sum + (item.costPrice * item.quantity), 0);
+    const profit = finalTotal - costTotal;
+
+    try {
+      // 1. Criar a venda (status 'pending' para Pix, 'completed' para outros se quiser, ou todos pending)
+      const { error: saleError } = await supabase
+        .from('sales')
+        .insert([{
+          id: formattedId,
+          user_id: storeId,
+          subtotal,
+          total: finalTotal,
+          discount: 0,
+          surcharge: 0,
+          profit,
+          customer_name: name,
+          payment_method: paymentMethod,
+          status: paymentMethod === 'pix' ? 'pending' : 'completed',
+          timestamp: new Date().toISOString()
+        }]);
+
+      if (saleError) throw saleError;
+
+      // 2. Criar itens da venda
+      const saleItems = cart.map(item => ({
+        user_id: storeId,
+        sale_id: formattedId,
+        product_id: item.id,
+        name: item.name,
+        quantity: item.quantity,
+        price_at_sale: item.price,
+        cost_price_at_sale: item.costPrice
+      }));
+
+      const { error: itemsError } = await supabase
+        .from('sale_items')
+        .insert(saleItems);
+
+      if (itemsError) throw itemsError;
+
+      // 3. Baixar estoque (Opcional: você pode escolher baixar só na confirmação, mas aqui seguiremos o padrão do PDV)
+      for (const item of cart) {
+        const { data: pData } = await supabase.from('products').select('stock').eq('id', item.id).single();
+        if (pData) {
+          const newStock = Math.max(0, pData.stock - item.quantity);
+          await supabase.from('products').update({ stock: newStock }).eq('id', item.id);
+        }
+      }
+
+      setOrderId(formattedId);
+      return formattedId;
+    } catch (err) {
+      console.error('Erro ao salvar pedido:', err);
+      alert('Erro ao processar pedido no servidor.');
+      return null;
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const sendWhatsAppOrder = async () => {
+    const id = await saveOrder();
+    if (!id) return;
+
     const cleanPhone = whatsappNumber.replace(/\D/g, ''); 
     
     if (!cleanPhone || cleanPhone === '5511999999999' || cleanPhone.length < 10) {
@@ -133,9 +213,17 @@ export const Catalog: React.FC = () => {
     
     const paymentStr = paymentMethod === 'cash' 
         ? `Dinheiro${changeFor ? ` (Troco para R$ ${changeFor})` : ''}`
-        : paymentMethod.charAt(0).toUpperCase() + paymentMethod.slice(1);
+        : paymentMethod === 'pix' ? 'Pix (Aguardando comprovante)' : 'Cartão';
 
-    const message = `*🛍️ NOVO PEDIDO - Vendeei*\n` +
+    const pixInstructions = paymentMethod === 'pix' 
+        ? `\n\n*--- INSTRUÇÕES PIX ---*\n` +
+          `*Chave Pix:* ${pixSettings.key}\n` +
+          `*Banco:* ${pixSettings.bank}\n` +
+          `*VALOR EXATO:* R$ ${brokenTotal.toFixed(2)}\n` +
+          `_Por favor, envie o comprovante após o pagamento para agilizar seu pedido._`
+        : '';
+
+    const message = `*🛍️ NOVO PEDIDO #${id} - Vendeei*\n` +
       `--------------------------------\n` +
       `*Cliente:* ${name}\n` +
       `*Entrega:* ${deliveryType === 'pickup' ? 'Retirada no Balcão' : 'Entrega em Casa'}` +
@@ -144,10 +232,17 @@ export const Catalog: React.FC = () => {
       `*ITENS DO PEDIDO:*\n` +
       cart.map(i => `• ${i.quantity}x ${i.name} (R$ ${(i.price * i.quantity).toFixed(2)})`).join('\n') +
       `\n--------------------------------\n` +
-      `*Total:* R$ ${total.toFixed(2)}\n` +
-      `*Forma de Pagamento:* ${paymentStr}`;
+      `*Total:* R$ ${brokenTotal.toFixed(2)}\n` +
+      `*Forma de Pagamento:* ${paymentStr}` +
+      `${pixInstructions}`;
 
     window.open(`https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(message)}`, '_blank');
+    
+    // Limpa o carrinho e fecha
+    setCart([]);
+    setIsCartOpen(false);
+    setName('');
+    setOrderId(null);
   };
 
   return (
@@ -265,11 +360,30 @@ export const Catalog: React.FC = () => {
                         <input value={changeFor} onChange={e => setChangeFor(e.target.value)} placeholder="Precisa de troco para quanto?" className="w-full border p-2 rounded-lg" />
                     )}
 
+                    {paymentMethod === 'pix' && pixSettings.key && (
+                        <div className="p-4 bg-emerald-50 rounded-xl border border-emerald-100 space-y-3 animate-fade-in">
+                            <div className="flex items-center gap-2 text-emerald-700 font-bold text-sm">
+                                <QrCode size={18} /> Pagamento via Pix
+                            </div>
+                            <div className="space-y-1">
+                                <p className="text-[10px] text-emerald-600 uppercase font-bold tracking-wider">Chave Pix</p>
+                                <p className="text-sm font-mono font-bold text-slate-800 break-all bg-white p-2 rounded-lg border border-emerald-200">{pixSettings.key}</p>
+                                <p className="text-[10px] text-slate-400 font-medium">{pixSettings.bank}</p>
+                            </div>
+                            <div className="bg-amber-50 p-2 rounded-lg border border-amber-100">
+                                <p className="text-[10px] text-amber-700 font-bold leading-tight">
+                                    💡 Sugestão: Pague <span className="text-sm">R$ {brokenTotal.toFixed(2)}</span> (valor com centavos) para facilitar a identificação do seu pedido.
+                                </p>
+                            </div>
+                        </div>
+                    )}
+
                     <button 
                         onClick={sendWhatsAppOrder}
-                        className="w-full bg-green-600 text-white py-3 rounded-xl font-bold hover:bg-green-700 flex items-center justify-center gap-2"
+                        disabled={isSubmitting || cart.length === 0 || !name}
+                        className={`w-full py-3 rounded-xl font-bold flex items-center justify-center gap-2 transition-all ${isSubmitting || !name ? 'bg-slate-300 cursor-not-allowed' : 'bg-green-600 text-white hover:bg-green-700 active:scale-95'}`}
                     >
-                        Finalizar via WhatsApp <ChevronRight size={18}/>
+                        {isSubmitting ? 'Processando...' : 'Finalizar via WhatsApp'} <ChevronRight size={18}/>
                     </button>
                 </div>
             </div>

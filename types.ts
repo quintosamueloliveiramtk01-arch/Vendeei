@@ -35,7 +35,7 @@ export interface Sale {
   customerName?: string; 
   items: CartItem[];
   paymentMethod: 'credit' | 'debit' | 'cash' | 'pix';
-  status?: 'completed' | 'canceled';
+  status?: 'completed' | 'canceled' | 'pending';
 }
 
 export type ViewState = 'dashboard' | 'pos' | 'inventory' | 'history' | 'customers' | 'settings' | 'admin' | 'subscription' | 'catalog';
