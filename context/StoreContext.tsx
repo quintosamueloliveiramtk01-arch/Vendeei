@@ -57,7 +57,7 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
 
   const isDefaultPassword = adminPassword === 'admin';
 
-  const fetchSales = async () => {
+  const fetchSales = React.useCallback(async () => {
     if (!user?.id) return;
     try {
       const { data: salesData } = await supabase
@@ -105,7 +105,7 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     } catch (err) {
       console.error('Erro ao buscar vendas:', err);
     }
-  };
+  }, [user?.id]);
 
   // Gerenciar Sessão do Usuário
   useEffect(() => {
@@ -323,7 +323,7 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       console.log('Limpando subscrição Realtime...');
       supabase.removeChannel(channel);
     };
-  }, [user?.id]);
+  }, [user?.id, fetchSales]);
 
   const signOut = async () => {
     await supabase.auth.signOut();
@@ -469,39 +469,44 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
 
     const formattedId = Date.now().toString();
 
-    const newSale: Sale = {
-      id: formattedId,
-      timestamp: Date.now(),
-      subtotal,
-      total,
-      discount,
-      surcharge,
-      profit,
-      customerName: customer ? customer.name : undefined,
-      items: [...cart],
-      paymentMethod,
-      status: 'completed'
-    };
-
     try {
-      const { error: saleError } = await supabase
+      // 1. Criar a venda no banco e obter o ID gerado
+      const { data: saleData, error: saleError } = await supabase
         .from('sales')
         .insert([{
-          id: formattedId,
           user_id: user.id,
           subtotal,
           total,
           discount,
           surcharge,
           profit,
-          customer_name: newSale.customerName,
+          customer_name: customer ? customer.name : undefined,
           payment_method: paymentMethod,
           status: 'completed',
           timestamp: new Date().toISOString()
-        }]);
+        }])
+        .select()
+        .single();
 
       if (saleError) throw saleError;
-      
+      if (!saleData) throw new Error('Falha ao registrar venda no banco');
+
+      const saleId = saleData.id;
+
+      const newSale: Sale = {
+        id: saleId,
+        timestamp: new Date(saleData.timestamp).getTime(),
+        subtotal: Number(saleData.subtotal),
+        total: Number(saleData.total),
+        discount: Number(saleData.discount),
+        surcharge: Number(saleData.surcharge),
+        profit: Number(saleData.profit),
+        customerName: saleData.customer_name,
+        items: [...cart],
+        paymentMethod: saleData.payment_method as any,
+        status: saleData.status as any
+      };
+
       // Atualizar total gasto no banco
       if (customer && customer.id) {
         const { data: customerData } = await supabase.from('customers').select('total_spent').eq('id', customer.id).single();
@@ -511,8 +516,7 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       }
 
       const saleItems = cart.map(item => ({
-        user_id: user.id,
-        sale_id: formattedId,
+        sale_id: saleId,
         product_id: item.id,
         name: item.name,
         quantity: item.quantity,
@@ -558,7 +562,7 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         await supabase.from('profiles').update({ last_sale_at: new Date().toISOString() }).eq('id', user.id);
       }
 
-      addToast(`Venda #${formattedId} realizada!`, 'success');
+      addToast(`Venda #${saleId} realizada!`, 'success');
       return newSale;
 
     } catch (err: any) {
