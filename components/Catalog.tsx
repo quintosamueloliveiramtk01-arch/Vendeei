@@ -159,10 +159,10 @@ export const Catalog: React.FC = () => {
     const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
 
     try {
-      // 1. Criar a venda e obter o ID real do banco
-      const { data: saleData, error: saleError } = await supabase
+      const { error: saleError } = await supabase
         .from('sales')
         .insert([{
+          id: formattedId,
           user_id: storeId,
           subtotal,
           total: finalTotalWithCents,
@@ -174,18 +174,14 @@ export const Catalog: React.FC = () => {
           status: paymentMethod === 'pix' ? 'awaiting_payment' : 'completed',
           timestamp: new Date().toISOString(),
           expires_at: expiresAt
-        }])
-        .select()
-        .single();
+        }]);
 
       if (saleError) throw saleError;
-      if (!saleData) throw new Error('Falha ao criar venda no banco');
 
-      const saleId = saleData.id;
-
-      // 2. Criar itens da venda (Removido user_id que não existe na tabela sale_items)
+      // 2. Criar itens da venda
       const saleItems = cart.map(item => ({
-        sale_id: saleId,
+        user_id: storeId,
+        sale_id: formattedId,
         product_id: item.id,
         name: item.name,
         quantity: item.quantity,
@@ -199,7 +195,7 @@ export const Catalog: React.FC = () => {
 
       if (itemsError) throw itemsError;
 
-      // 3. Baixar estoque
+      // 3. Baixar estoque (Opcional: você pode escolher baixar só na confirmação, mas aqui seguiremos o padrão do PDV)
       for (const item of cart) {
         const { data: pData } = await supabase.from('products').select('stock').eq('id', item.id).single();
         if (pData) {
