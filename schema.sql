@@ -70,6 +70,7 @@ CREATE TABLE sales (
   profit DECIMAL(10,2) NOT NULL,
   customer_name TEXT,
   payment_method TEXT NOT NULL,
+  payment_option_type TEXT,
   status TEXT DEFAULT 'completed',
   expires_at TIMESTAMPTZ
 );

@@ -31,16 +31,18 @@ export const Catalog: React.FC = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [orderId, setOrderId] = useState<string | null>(null);
   const [randomCents, setRandomCents] = useState(0);
+  const [pixOption, setPixOption] = useState<'pix_identified' | 'pix_promotional' | 'valor_real'>('valor_real');
   const [checkoutStep, setCheckoutStep] = useState<'cart' | 'pix_instructions'>('cart');
   
   useEffect(() => {
-    // Gera centavos aleatórios apenas uma vez por sessão ou quando o método muda para pix
-    if (paymentMethod === 'pix' && randomCents === 0) {
-      setRandomCents((Math.floor(Math.random() * 99) + 1) / 100);
-    } else if (paymentMethod !== 'pix') {
+    // Gera valor aleatório entre 0.01 e 0.20 apenas quando a opção Pix muda
+    if (paymentMethod === 'pix' && pixOption !== 'valor_real') {
+      const val = (Math.floor(Math.random() * 20) + 1) / 100;
+      setRandomCents(val);
+    } else {
       setRandomCents(0);
     }
-  }, [paymentMethod, randomCents]);
+  }, [paymentMethod, pixOption]);
 
   useEffect(() => {
     const fetchProducts = async () => {
@@ -137,7 +139,16 @@ export const Catalog: React.FC = () => {
   };
 
   const total = cart.reduce((sum, p) => sum + (p.price * p.quantity), 0);
-  const finalTotalWithCents = paymentMethod === 'pix' ? Number((total + randomCents).toFixed(2)) : total;
+  
+  const calculateTotal = () => {
+      if (paymentMethod !== 'pix') return total;
+      switch (pixOption) {
+          case 'pix_identified': return total + randomCents;
+          case 'pix_promotional': return Math.max(0, total - randomCents);
+          default: return total;
+      }
+  }
+  const finalTotalWithCents = paymentMethod === 'pix' ? Number(calculateTotal().toFixed(2)) : total;
   const itemCount = cart.reduce((sum, p) => sum + p.quantity, 0);
 
   const saveOrder = async () => {
@@ -171,6 +182,7 @@ export const Catalog: React.FC = () => {
           profit,
           customer_name: name,
           payment_method: paymentMethod,
+          payment_option_type: paymentMethod === 'pix' ? pixOption : null,
           status: paymentMethod === 'pix' ? 'awaiting_payment' : 'completed',
           timestamp: new Date().toISOString(),
           expires_at: expiresAt
@@ -404,11 +416,25 @@ export const Catalog: React.FC = () => {
                         {paymentMethod === 'pix' && pixSettings.key && (
                             <div className="p-4 bg-emerald-50 rounded-xl border border-emerald-100 space-y-3 animate-fade-in">
                                 <div className="flex items-center gap-2 text-emerald-700 font-bold text-sm">
-                                    <QrCode size={18} /> Pagamento via Pix
+                                    <QrCode size={18} /> Selecione a modalidade Pix
+                                </div>
+                                <div className="space-y-2">
+                                  <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                                    <input type="radio" checked={pixOption === 'pix_identified'} onChange={() => setPixOption('pix_identified')} className="text-emerald-600" />
+                                    Pix Identificado (+0.09)
+                                  </label>
+                                  <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                                    <input type="radio" checked={pixOption === 'pix_promotional'} onChange={() => setPixOption('pix_promotional')} className="text-emerald-600" />
+                                    Pix Promocional (-0.10)
+                                  </label>
+                                  <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                                    <input type="radio" checked={pixOption === 'valor_real'} onChange={() => setPixOption('valor_real')} className="text-emerald-600" />
+                                    Valor Real
+                                  </label>
                                 </div>
                                 <div className="bg-amber-50 p-2 rounded-lg border border-amber-100">
                                     <p className="text-[11px] text-amber-700 font-bold leading-tight">
-                                        💡 Valor Único: Ao finalizar, seu total será de <span className="text-sm">R$ {finalTotalWithCents.toFixed(2)}</span>. Esse acréscimo de centavos serve para identificarmos seu pagamento automaticamente.
+                                        💡 Ao finalizar, seu total será de <span className="text-sm">R$ {finalTotalWithCents.toFixed(2)}</span>.
                                     </p>
                                 </div>
                             </div>

@@ -35,6 +35,7 @@ export interface Sale {
   customerName?: string; 
   items: CartItem[];
   paymentMethod: 'credit' | 'debit' | 'cash' | 'pix';
+  paymentOptionType?: 'pix_identified' | 'pix_promotional' | 'valor_real';
   status?: 'completed' | 'canceled' | 'pending' | 'awaiting_payment';
   expiresAt?: string;
 }
