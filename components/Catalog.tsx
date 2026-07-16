@@ -155,7 +155,6 @@ export const Catalog: React.FC = () => {
     if (!storeId || cart.length === 0) return null;
     setIsSubmitting(true);
     
-    const formattedId = Date.now().toString().slice(-6); 
     const subtotal = total;
     const costTotal = cart.reduce((sum, item) => {
       const itemCost = Number(item.costPrice) || 0;
@@ -168,12 +167,9 @@ export const Catalog: React.FC = () => {
 
     // Define expiração (30 minutos a partir de agora)
     const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
-
-    try {
-      const { error: saleError } = await supabase
-        .from('sales')
-        .insert([{
-          id: formattedId,
+    
+    const salePayload = {
+          id: Number(formattedId),
           user_id: storeId,
           subtotal,
           total: finalTotalWithCents,
@@ -186,14 +182,38 @@ export const Catalog: React.FC = () => {
           status: paymentMethod === 'pix' ? 'awaiting_payment' : 'completed',
           timestamp: new Date().toISOString(),
           expires_at: expiresAt
-        }]);
+    };
+
+    console.log('Tentando salvar pedido:', salePayload);
+
+    try {
+      const { data: saleData, error: saleError } = await supabase
+        .from('sales')
+        .insert([{
+          user_id: salePayload.user_id,
+          subtotal: salePayload.subtotal,
+          total: salePayload.total,
+          discount: salePayload.discount,
+          surcharge: salePayload.surcharge,
+          profit: salePayload.profit,
+          customer_name: salePayload.customer_name,
+          payment_method: salePayload.payment_method,
+          payment_option_type: salePayload.payment_option_type,
+          status: salePayload.status,
+          timestamp: salePayload.timestamp,
+          expires_at: salePayload.expires_at
+        }])
+        .select('id')
+        .single();
 
       if (saleError) throw saleError;
+      
+      const newSaleId = saleData.id;
 
       // 2. Criar itens da venda
       const saleItems = cart.map(item => ({
         user_id: storeId,
-        sale_id: formattedId,
+        sale_id: newSaleId,
         product_id: item.id,
         name: item.name,
         quantity: item.quantity,
@@ -216,8 +236,8 @@ export const Catalog: React.FC = () => {
         }
       }
 
-      setOrderId(formattedId);
-      return formattedId;
+      setOrderId(newSaleId);
+      return newSaleId;
     } catch (err) {
       console.error('Erro ao salvar pedido:', err);
       alert('Erro ao processar pedido no servidor.');
