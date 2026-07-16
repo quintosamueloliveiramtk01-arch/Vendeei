@@ -27,11 +27,10 @@ export const Catalog: React.FC = () => {
   const [changeFor, setChangeFor] = useState('');
   const [catalogSettings, setCatalogSettings] = useState({ isOpen: true });
   const [whatsappNumber, setWhatsappNumber] = useState('');
-  const [pixSettings, setPixSettings] = useState({ key: '', bank: '' });
+  const [pixSettings, setPixSettings] = useState({ key: '', bank: '', rule: 'valor_real' as 'pix_identified' | 'pix_promotional' | 'valor_real' });
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [orderId, setOrderId] = useState<string | null>(null);
   const [randomCents, setRandomCents] = useState(0);
-  const [pixOption, setPixOption] = useState<'pix_identified' | 'pix_promotional' | 'valor_real'>('valor_real');
+  const [orderId, setOrderId] = useState<string | null>(null);
   const [checkoutStep, setCheckoutStep] = useState<'cart' | 'pix_instructions'>('cart');
   
   useEffect(() => {
@@ -75,7 +74,8 @@ export const Catalog: React.FC = () => {
               setWhatsappNumber(settingsData.value.whatsapp_number || '');
               setPixSettings({
                 key: settingsData.value.pix_key || '',
-                bank: settingsData.value.pix_bank || ''
+                bank: settingsData.value.pix_bank || '',
+                rule: settingsData.value.pix_rule || 'valor_real'
               });
             }
             setCatalogSettings({ isOpen: settingsData.catalog_open ?? true });
@@ -142,7 +142,7 @@ export const Catalog: React.FC = () => {
   
   const calculateTotal = () => {
       if (paymentMethod !== 'pix') return total;
-      switch (pixOption) {
+      switch (pixSettings.rule) {
           case 'pix_identified': return total + randomCents;
           case 'pix_promotional': return Math.max(0, total - randomCents);
           default: return total;
@@ -182,7 +182,7 @@ export const Catalog: React.FC = () => {
           profit,
           customer_name: name,
           payment_method: paymentMethod,
-          payment_option_type: paymentMethod === 'pix' ? pixOption : null,
+          payment_option_type: paymentMethod === 'pix' ? pixSettings.rule : null,
           status: paymentMethod === 'pix' ? 'awaiting_payment' : 'completed',
           timestamp: new Date().toISOString(),
           expires_at: expiresAt
@@ -416,21 +416,7 @@ export const Catalog: React.FC = () => {
                         {paymentMethod === 'pix' && pixSettings.key && (
                             <div className="p-4 bg-emerald-50 rounded-xl border border-emerald-100 space-y-3 animate-fade-in">
                                 <div className="flex items-center gap-2 text-emerald-700 font-bold text-sm">
-                                    <QrCode size={18} /> Selecione a modalidade Pix
-                                </div>
-                                <div className="space-y-2">
-                                  <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
-                                    <input type="radio" checked={pixOption === 'pix_identified'} onChange={() => setPixOption('pix_identified')} className="text-emerald-600" />
-                                    Pix Identificado (+0.09)
-                                  </label>
-                                  <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
-                                    <input type="radio" checked={pixOption === 'pix_promotional'} onChange={() => setPixOption('pix_promotional')} className="text-emerald-600" />
-                                    Pix Promocional (-0.10)
-                                  </label>
-                                  <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
-                                    <input type="radio" checked={pixOption === 'valor_real'} onChange={() => setPixOption('valor_real')} className="text-emerald-600" />
-                                    Valor Real
-                                  </label>
+                                    <QrCode size={18} /> Pagamento via Pix
                                 </div>
                                 <div className="bg-amber-50 p-2 rounded-lg border border-amber-100">
                                     <p className="text-[11px] text-amber-700 font-bold leading-tight">

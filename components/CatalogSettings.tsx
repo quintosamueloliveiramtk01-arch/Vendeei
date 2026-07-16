@@ -8,6 +8,7 @@ export const CatalogSettings: React.FC = () => {
   const [whatsapp, setWhatsapp] = useState('');
   const [pixKey, setPixKey] = useState('');
   const [pixBank, setPixBank] = useState('');
+  const [pixRule, setPixRule] = useState<'pix_identified' | 'pix_promotional' | 'valor_real'>('valor_real');
   const [isCatalogOpen, setIsCatalogOpen] = useState(true);
   const [loading, setLoading] = useState(true);
 
@@ -33,6 +34,7 @@ export const CatalogSettings: React.FC = () => {
             setWhatsapp(data.value.whatsapp_number || '');
             setPixKey(data.value.pix_key || '');
             setPixBank(data.value.pix_bank || '');
+            setPixRule(data.value.pix_rule || 'valor_real');
           }
           setIsCatalogOpen(data.catalog_open ?? true);
         }
@@ -65,15 +67,16 @@ export const CatalogSettings: React.FC = () => {
     return `+55 (${cleanNumbers.substring(0, 2)}) ${cleanNumbers.substring(2, 7)}-${cleanNumbers.substring(7)}`;
   };
 
-  const handleUpdate = async (newCatalogOpen: boolean, newWhatsapp: string, newPixKey?: string, newPixBank?: string) => {
+  const handleUpdate = async (newCatalogOpen: boolean, newWhatsapp: string, newPixKey?: string, newPixBank?: string, newPixRule?: string) => {
     if (!user) return;
     
     // Garante que o valor salvo está formatado antes de enviar
     const formattedWhatsapp = formatWhatsApp(newWhatsapp);
     const finalPixKey = newPixKey !== undefined ? newPixKey : pixKey;
     const finalPixBank = newPixBank !== undefined ? newPixBank : pixBank;
+    const finalPixRule = newPixRule !== undefined ? newPixRule : pixRule;
     
-    console.log('Tentando atualizar catálogo:', { newCatalogOpen, formattedWhatsapp, finalPixKey, finalPixBank });
+    console.log('Tentando atualizar catálogo:', { newCatalogOpen, formattedWhatsapp, finalPixKey, finalPixBank, finalPixRule });
 
     // Optimistic update
     const previousState = isCatalogOpen;
@@ -81,6 +84,7 @@ export const CatalogSettings: React.FC = () => {
     setWhatsapp(formattedWhatsapp);
     setPixKey(finalPixKey);
     setPixBank(finalPixBank);
+    setPixRule(finalPixRule as any);
     
     try {
       const { error } = await supabase.from('app_settings').upsert({
@@ -88,7 +92,8 @@ export const CatalogSettings: React.FC = () => {
         value: { 
           whatsapp_number: formattedWhatsapp,
           pix_key: finalPixKey,
-          pix_bank: finalPixBank
+          pix_bank: finalPixBank,
+          pix_rule: finalPixRule
         },
         catalog_open: newCatalogOpen
       });
@@ -111,11 +116,11 @@ export const CatalogSettings: React.FC = () => {
   };
 
   const handleSaveAll = async () => {
-    await handleUpdate(isCatalogOpen, whatsapp, pixKey, pixBank);
+    await handleUpdate(isCatalogOpen, whatsapp, pixKey, pixBank, pixRule);
   };
 
   const toggleCatalog = () => {
-    handleUpdate(!isCatalogOpen, whatsapp, pixKey, pixBank);
+    handleUpdate(!isCatalogOpen, whatsapp, pixKey, pixBank, pixRule);
   };
 
   if (loading) {
@@ -173,6 +178,18 @@ export const CatalogSettings: React.FC = () => {
 
         <div className="space-y-3 pt-4 border-t border-slate-100">
           <h3 className="font-bold text-sm">Dados para Recebimento (Pix)</h3>
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-slate-500 uppercase">Regra de Cobrança Pix</label>
+            <select 
+                value={pixRule}
+                onChange={e => setPixRule(e.target.value as any)}
+                className="w-full p-2 border rounded-lg text-sm"
+            >
+                <option value="valor_real">Valor Real (Preço original)</option>
+                <option value="pix_identified">Pix Identificado (Acrescenta centavos)</option>
+                <option value="pix_promotional">Pix Promocional (Dá desconto)</option>
+            </select>
+          </div>
           <div className="space-y-2">
             <label className="block text-xs font-semibold text-slate-500 uppercase">Chave Pix</label>
             <input 
