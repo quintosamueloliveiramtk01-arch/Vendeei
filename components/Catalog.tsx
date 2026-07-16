@@ -35,13 +35,13 @@ export const Catalog: React.FC = () => {
   
   useEffect(() => {
     // Gera valor aleatório entre 0.01 e 0.20 apenas quando a opção Pix muda
-    if (paymentMethod === 'pix' && pixOption !== 'valor_real') {
+    if (paymentMethod === 'pix' && pixSettings.rule !== 'valor_real') {
       const val = (Math.floor(Math.random() * 20) + 1) / 100;
       setRandomCents(val);
     } else {
       setRandomCents(0);
     }
-  }, [paymentMethod, pixOption]);
+  }, [paymentMethod, pixSettings.rule]);
 
   useEffect(() => {
     const fetchProducts = async () => {
