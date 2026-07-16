@@ -169,7 +169,6 @@ export const Catalog: React.FC = () => {
     const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
     
     const salePayload = {
-          id: Number(formattedId),
           user_id: storeId,
           subtotal,
           total: finalTotalWithCents,
